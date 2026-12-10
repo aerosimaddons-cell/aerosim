@@ -1,9 +1,8 @@
-# AEROSIM Mod Releases
-
-This repository is used to host downloadable AEROSIM mod release assets.
+# AeroSim file storage
 
 - Website source code remains in its existing hosting location.
-- Supabase remains responsible for mod metadata and smaller downloads.
-- Large mod files are intended to be distributed as GitHub Release assets.
+- All PC and Android mod packages are stored as private GitHub Release assets and delivered through the AeroSim Cloudflare Worker.
+- Appwrite stores accounts, profiles, mod metadata, comments, ratings, and image assets such as screenshots, avatars, and banners.
+- GitHub release assets are not exposed as direct GitHub links to visitors.
 
 Do not upload website secrets, API keys, or private user data here.
