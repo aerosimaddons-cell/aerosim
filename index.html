@@ -456,6 +456,8 @@ html[data-theme=day] dialog .db textarea::placeholder { color: #64748b; opacity:
 <dialog id="dCrop" class="crop-dialog"><div class="dh"><h2 id="cropTitle">Crop image</h2><button class="x" type="button" data-crop-cancel aria-label="Close">&times;</button></div><div class="db"><div class="crop-stage"><img id="cropImage" alt="Crop preview"></div><label>Zoom <input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label><p class="note">Drag the image to adjust the crop, then apply it.</p><div class="rrow"><button class="btn warn" type="button" id="cropApply">Apply crop</button><button class="btn alt" type="button" data-crop-cancel>Cancel</button></div></div></dialog>
 <div id="toast" role="status"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/appwrite@30.0.0"></script>
+<script src="./appwrite-bridge.js"></script>
 <script>
 const CATS=['Parking spots','Scenery','Aircraft','Liveries','Other'];
 const $=s=>document.querySelector(s);
@@ -469,15 +471,11 @@ const SEED=[];const _OLD_SEED=[
  {id:'d3',title:'Cairo (HECA) extra parking spots',cat:'Parking spots',tag:'HECA',author:'madebyadam',ver:'1.0',date:now-day,dl:0,demo:1,plat:['PC','Android'],desc:'14 new parking spots for Cairo International, Egypt.'}
 ];
 /* Shared cloud storage: Supabase is the source of truth for accounts and addons. */
-const SUPABASE_URL='https://mqczfatgxuhrhrkniulf.supabase.co';
-const SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xY3pmYXRneHVocmhya25pdWxmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ3MzYyMTIsImV4cCI6MjExMDMxMjIxMn0.lA5TfgH5bgxtUozwW_wnlSOh32xTp1mAyS80TJ4Yy5s';
-const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
- auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
-});
+const SUPABASE_URL='';
+const SUPABASE_KEY='';
+const sb=window.supabase.createClient();
 let cloudUser=null,cloudProfile=null;
-const publicUrl=path=>path?sb.storage.from('aerosim-mods').getPublicUrl(path).data.publicUrl:'';
-/* Large-file routing: files up to 40 MB are stored in Supabase Storage. Bigger files are sent through the AEROSIM large-file Worker
-   (it keeps the storage token private) and the stored path becomes that Worker's download URL, which is external. */
+const publicUrl=path=>path?sb.storage.from('aerosim-assets').getPublicUrl(path).data.publicUrl:'';
 const LARGE_FILE_BYTES=40*1024*1024,MAX_LARGE_BYTES=1024*1024*1024,LARGE_PART_BYTES=10*1024*1024; /* must match PART_BYTES in the Worker */
 const LARGE_API='https://aerosim-large-files.aerosim-addons.workers.dev';
 const isExternal=p=>/^https?:\/\//i.test(String(p||''));
