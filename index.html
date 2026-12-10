@@ -477,19 +477,18 @@ const sb=window.supabase.createClient();
 let cloudUser=null,cloudProfile=null;
 const publicUrl=path=>path?sb.storage.from('aerosim-assets').getPublicUrl(path).data.publicUrl:'';
 const LARGE_FILE_BYTES=40*1024*1024,MAX_LARGE_BYTES=1024*1024*1024,LARGE_PART_BYTES=10*1024*1024; /* must match PART_BYTES in the Worker */
-const LARGE_API='https://aerosim-large-files.aerosim-addons.workers.dev';
+const LARGE_API='https://aerosim-large-files-test.aerosim-addons.workers.dev';
 const isExternal=p=>/^https?:\/\//i.test(String(p||''));
 function fileUrl(p){return p?(isExternal(p)?p:publicUrl(p)):''}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function authToken(forceRefresh){
- let {data}=await sb.auth.getSession(),s=data&&data.session;
- if(s&&(forceRefresh||(s.expires_at&&s.expires_at*1000-Date.now()<90000))){const r=await sb.auth.refreshSession();if(r.data&&r.data.session)s=r.data.session}
- if(!s)throw new Error('BROWSER SESSION MISSING: the page cannot find your signed-in session.');
- return s.access_token;
+async function authToken(){
+ const result=await window.aeroAppwrite.account.createJWT();
+ if(!result||!result.jwt)throw new Error('Could not create an Appwrite upload token. Please sign in again.');
+ return result.jwt;
 }
 /* Small JSON call to the Worker (init / complete). Errors carry .status and .code. */
 async function largeCall(path,params,body,token){
- const r=await fetch(LARGE_API+path+'?'+new URLSearchParams(params),{method:'POST',headers:{Authorization:'Bearer '+token,apikey:SUPABASE_KEY,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+ const r=await fetch(LARGE_API+path+'?'+new URLSearchParams(params),{method:'POST',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  let j={};try{j=await r.json()}catch(_){}
  if(!r.ok){const e=new Error(j.error||('Large file service error ('+r.status+').'));e.status=r.status;e.code=j.code;throw e}
  return j;
@@ -499,7 +498,7 @@ function sendLargePart(url,token,chunk,onLoaded){return new Promise((res,rej)=>{
  const x=new XMLHttpRequest();let last=Date.now();
  const wd=setInterval(()=>{if(Date.now()-last>180000)x.abort()},3000),end=()=>clearInterval(wd);
  const net=m=>{end();const e=new Error(m);e.network=true;rej(e)};
- x.open('POST',url);x.setRequestHeader('Authorization','Bearer '+token);x.setRequestHeader('apikey',SUPABASE_KEY);x.setRequestHeader('Content-Type','application/octet-stream');
+ x.open('POST',url);x.setRequestHeader('Authorization','Bearer '+token);x.setRequestHeader('Content-Type','application/octet-stream');
  x.upload.onprogress=e=>{last=Date.now();if(e.lengthComputable)onLoaded(e.loaded)};
  x.upload.onload=()=>{last=Date.now()+180000}; /* whole chunk sent, give the server time to answer */
  x.onerror=()=>net('Network interrupted while sending a chunk.');
@@ -508,7 +507,7 @@ function sendLargePart(url,token,chunk,onLoaded){return new Promise((res,rej)=>{
   if(x.status>=200&&x.status<300)res(j);else{const e=new Error(j.error||('Chunk upload failed ('+x.status+').'));e.status=x.status;e.code=j.code;rej(e)}};
  x.send(chunk);
 })}
-async function cleanupLarge(paths){try{const t=await authToken();const seen=new Set();for(const p of paths){const m=String(p||'').startsWith(LARGE_API+'/dl/')&&String(p).slice(LARGE_API.length).match(/^\/dl\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/(pc|and)\//i);if(!m)continue;const k=m[1]+m[2]+m[3];if(seen.has(k))continue;seen.add(k);await fetch(`${LARGE_API}/delete?uid=${m[1]}&mod=${m[2]}&kind=${m[3]}`,{method:'POST',headers:{Authorization:'Bearer '+t}}).catch(()=>{})}}catch(_){}}
+async function cleanupLarge(paths){try{const t=await authToken();const seen=new Set();for(const p of paths){const m=String(p||'').startsWith(LARGE_API+'/dl/')&&String(p).slice(LARGE_API.length).match(/^\/dl\/([A-Za-z0-9._-]{1,36})\/([A-Za-z0-9._-]{1,36})\/(pc|and)\//i);if(!m)continue;const k=m[1]+m[2]+m[3];if(seen.has(k))continue;seen.add(k);await fetch(`${LARGE_API}/delete?uid=${m[1]}&mod=${m[2]}&kind=${m[3]}`,{method:'POST',headers:{Authorization:'Bearer '+t}}).catch(()=>{})}}catch(_){}}
 /* Upload sessions survive a failed publish: if chunk 9 fails, pressing Publish again continues at chunk 9 (not chunk 1),
    and a file that finished uploading is never uploaded twice. Keyed by mod id + file identity. */
 const largeSessions={};
@@ -539,8 +538,8 @@ async function uploadLarge(blob,name,modId,kind,label,progress,_retried){
     try{
      const token=await authToken(refreshed);
      const j=await sendLargePart(`${LARGE_API}/part?${new URLSearchParams({...params,uploadId:S.uploadId,part:i+1,size:blob.size,parts:n})}`,token,chunk,loaded=>paint(loaded));
-     if(!j.etag)throw new Error('Server did not confirm the chunk.');
-     S.parts.push({partNumber:i+1,etag:j.etag});persistLargeSessions();prog.done+=chunk.size;counted+=chunk.size;paint(0);break;
+     if(!j.etag&&!j.assetId)throw new Error('Server did not confirm the chunk.');
+     S.parts.push({partNumber:i+1,etag:j.etag||j.assetId});persistLargeSessions();prog.done+=chunk.size;counted+=chunk.size;paint(0);break;
     }catch(e){
      if(e.code==='NO_SESSION')throw e;
      if(e.status===401&&!refreshed){refreshed=true;continue}
@@ -564,18 +563,10 @@ async function uploadLarge(blob,name,modId,kind,label,progress,_retried){
 }
 const cleanFileName=n=>String(n||'file').replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,120)||'file';
 async function uploadCloud(path,body,contentType,label){
- const btn=document.querySelector('#form button[type="submit"]'),name=label||'file';
- for(let attempt=0;attempt<2;attempt++){
-  const token=await authToken(attempt===1);
-  try{await new Promise((resolve,reject)=>{
-   const x=new XMLHttpRequest(),url=SUPABASE_URL+'/storage/v1/object/aerosim-mods/'+path.split('/').map(encodeURIComponent).join('/');
-   x.open('POST',url);x.setRequestHeader('Authorization','Bearer '+token);x.setRequestHeader('apikey',SUPABASE_KEY);x.setRequestHeader('Content-Type',contentType||'application/octet-stream');x.setRequestHeader('x-upsert','true');
-   x.upload.onprogress=e=>{if(e.lengthComputable&&btn){const pct=Math.min(99,Math.floor(e.loaded/e.total*100));btn.textContent=`Uploading ${name} ${pct}%`}};
-   x.onload=()=>{if(x.status>=200&&x.status<300)resolve();else{const err=new Error((()=>{try{return JSON.parse(x.responseText).message||JSON.parse(x.responseText).error}catch(_){return 'Storage upload failed ('+x.status+').'}})());err.status=x.status;reject(err)}};
-   x.onerror=()=>reject(new Error('Network interrupted while uploading '+name+'.'));x.onabort=()=>reject(new Error('Upload cancelled while uploading '+name+'.'));x.send(body);
-  });return path}catch(e){if(e.status===401&&attempt===0)continue;throw e}
- }
- return path;
+ const name=cleanFileName(String(path||label||'image').split('/').pop()||'image');
+ const file=new File([body],name,{type:contentType||body.type||'application/octet-stream'});
+ const result=await window.aeroAppwrite.storage.createFile({bucketId:'aerosim-assets',fileId:Appwrite.ID.unique(),file,permissions:[Appwrite.Permission.read(Appwrite.Role.any())]});
+ return result.$id;
 }
 function avLockForm(form,locked){
  if(!form)return;
@@ -601,9 +592,9 @@ const store={
   if(!m.id||!(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(m.id)))m.id=crypto.randomUUID();
   const base=`${cloudUser.id}/${m.id}`,files=m.files||{};
   const screenshots=[];
-  for(let i=0;i<(m.imgs||[]).length;i++){const src=m.imgs[i];if(src&&src.startsWith('data:')){const blob=await dataUrlBlob(src),path=`${base}/screenshots/${i}.jpg`;await uploadCloud(path,blob,blob.type||'image/jpeg','Screenshot '+(i+1));screenshots.push(path)}else if(src)screenshots.push(src.startsWith('http')?src.replace(/^https:\/\/[^/]+\/storage\/v1\/object\/public\/aerosim-mods\//, ''):src)}
+  for(let i=0;i<(m.imgs||[]).length;i++){const src=m.imgs[i];if(src&&src.startsWith('data:')){const blob=await dataUrlBlob(src),path=`${base}/screenshots/${i}.jpg`;const assetId=await uploadCloud(path,blob,blob.type||'image/jpeg','Screenshot '+(i+1));screenshots.push(assetId)}else if(src)screenshots.push(src.startsWith('http')?src.replace(/^https:\/\/[^/]+\/storage\/v1\/object\/public\/aerosim-mods\//, ''):src)}
   const fileFields={},largeProgress={total:['pc','and'].reduce((sum,k)=>sum+(files[k]?.blob&&files[k].blob.size>LARGE_FILE_BYTES?files[k].blob.size:0),0),done:0};
-  for(const [k,prefix] of [['pc','pc'],['and','android']]){const f=files[k];if(!f)continue;let path=f.path||null;if(f.blob){if(f.blob.size>LARGE_FILE_BYTES){path=await uploadLarge(f.blob,f.name,m.id,k,k==='pc'?'PC file':'Android file',largeProgress)}else{path=`${base}/${prefix}/${cleanFileName(f.name)}`;await uploadCloud(path,f.blob,f.blob.type||'application/octet-stream',k==='pc'?'PC file':'Android file')}}fileFields[prefix+'_file_path']=path;fileFields[prefix+'_file_name']=f.name;fileFields[prefix+'_file_size']=f.size}
+  for(const [k,prefix] of [['pc','pc'],['and','android']]){const f=files[k];if(!f)continue;let path=f.path||null;if(f.blob){path=await uploadLarge(f.blob,f.name,m.id,k,k==='pc'?'PC file':'Android file',largeProgress)}fileFields[prefix+'_file_path']=path;fileFields[prefix+'_file_name']=f.name;fileFields[prefix+'_file_size']=f.size}
   if(largeProgress.total&&largeProgress.done>=largeProgress.total){const btn=document.querySelector('#form button[type="submit"]');if(btn)btn.textContent='Uploading files 100%';}
   const row={...(m.id?{id:m.id}:{}),author_id:cloudUser.id,title:m.title,category:m.cat,tag:m.tag||'',description:m.desc||'',version:m.ver||'1.0',platforms:(m.plat||[]).filter(x=>x==='PC'||x==='Android'),screenshots, ...fileFields,price:m.price||0,patreon_url:m.patreon||'',published:true};
   const {data,error}=await sb.from('mods').upsert(row).select('*').single();if(error)throw error;return toMod(data);
@@ -612,7 +603,7 @@ const store={
 };
 let mods=[],q='',cat='All',plat='all',sort='new',publishingMod=false;
 /* AEROSIM's original 6-digit Gmail verification (EmailJS). */
-const MAIL={serviceId:'service_2accqzi',templateId:'template_qose8kb',publicKey:'_QW_m41hQAKhc-mFT'};
+const MAIL={};
 /* Account identity and public profiles are now loaded from Supabase. Social preferences remain local for now. */
 const DEMO={madebyadam:{username:'madebyadam',name:'madebyadam',pfp:'',banner:'',demo:1}};
 const D={users:{},follows:{},session:null,fav:{},rate:{},com:{},paid:{}};
@@ -810,27 +801,25 @@ const bytes=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).joi
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return bytes(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:150000,hash:'SHA-256'},k,256))}
 const mailOn=()=>!!(MAIL.serviceId&&MAIL.templateId&&MAIL.publicKey);
 let TAB='in',VER=null,RESET_STEP='request',RESET_EMAIL='',RECOVERY_MODE=false;
+const recoveryParams=new URLSearchParams(location.search);
+if(recoveryParams.has('userId')&&recoveryParams.has('secret')){RECOVERY_MODE=true;TAB='reset';}
 function openAcc(edit){const d=$('#dAcc');if(edit&&me())accForm();else authForm();if(!d.open)d.showModal()}
 function authForm(){
- if(RECOVERY_MODE){$('#dAcc').innerHTML=`<div class="dh"><h2>Choose a new password</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="recoverF"><label>New password<input type="password" name="pw" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label><p class="note" id="recoverE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Save new password</button></form>`;return;}
- const up=TAB==='up',reset=TAB==='reset',verifying=reset&&RESET_STEP==='verify';
- $('#dAcc').innerHTML=`<div class="dh"><h2>${reset?'Reset password':up?'Create an account':'Sign in'}</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="authF"><label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com" value="${reset&&verifying?esc(RESET_EMAIL):''}" ${verifying?'readonly':''}></label>${reset?(verifying?`<label>6-digit reset code<input name="resetCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="one-time-code" placeholder="Enter the code from your email"></label><label>New password<input name="newPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label>`:''):`<label>Password<input type="password" name="pw" required minlength="8" autocomplete="${up?'new-password':'current-password'}" placeholder="at least 8 characters"></label>`}${up?`<label>Username<input name="username" required maxlength="20" autocomplete="username" placeholder="lowercase, 3 to 20"></label><label>Display name<input name="name" required minlength="2" maxlength="30"></label><div class="search" style="padding:5px;margin-bottom:14px"><input name="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" aria-label="Verification code" style="background:none;border:0;margin:0;padding:6px 10px;outline:0"><button type="button" class="btn alt" data-sendcode>Send code</button></div>`:''}<p class="note" id="authE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">${reset?(verifying?'Verify code & save password':'Send reset link'):up?'Create account':'Sign in'}</button><p class="note" style="margin-top:14px">${reset?'Remembered it?':up?'Already have an account?':'New here?'} <a href="#" data-tab="${reset||up?'in':'up'}" style="color:var(--ac)">${reset||up?'Sign in':'Create an account'}</a></p>${!reset?'<p class="note"><a href="#" data-reset style="color:var(--ac)">Forgot password?</a></p>':''}</form>`;
+ if(RECOVERY_MODE){
+  $('#dAcc').innerHTML='<div class="dh"><h2>Choose a new password</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="recoverF"><label>New password<input type="password" name="pw" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label><p class="note" id="recoverE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Save new password</button></form>';
+  return;
+ }
+ const up=TAB==='up',reset=TAB==='reset';
+ let html='<div class="dh"><h2>'+(reset?'Reset password':up?'Create an account':'Sign in')+'</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="authF">';
+ html+='<label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>';
+ if(!reset)html+='<label>Password<input type="password" name="pw" required minlength="8" autocomplete="'+(up?'new-password':'current-password')+'" placeholder="At least 8 characters"></label>';
+ if(up)html+='<label>Username<input name="username" required maxlength="20" autocomplete="username" placeholder="lowercase, 3 to 20"></label><label>Display name<input name="name" required minlength="2" maxlength="30"></label><p class="note">An Appwrite email-verification link will be sent after registration.</p>';
+ html+='<p class="note" id="authE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">'+(reset?'Send reset link':up?'Create account':'Sign in')+'</button>';
+ html+='<p class="note" style="margin-top:14px">'+(reset?'Remembered it?':up?'Already have an account?':'New here?')+' <a href="#" data-tab="'+(reset||up?'in':'up')+'" style="color:var(--ac)">'+(reset||up?'Sign in':'Create an account')+'</a></p>';
+ if(!reset)html+='<p class="note"><a href="#" data-reset style="color:var(--ac)">Forgot password?</a></p>';
+ $('#dAcc').innerHTML=html+'</form>';
 }
-
-async function sendCode(f){
- const em=f.email.value.trim().toLowerCase(),un=(f.username.value||'').trim().toLowerCase(),err=$('#authE');
- if(location.protocol==='file:'){err.textContent='Email sending cannot be tested from a file:// page. Open AEROSIM through your website or a local http://localhost address.';return;}
- if(!/^[a-z0-9._+-]+@gmail\.com$/.test(em))return err.textContent='Enter a valid Gmail address ending in @gmail.com.';
- if(!/^[a-z0-9_]{3,20}$/.test(un))return err.textContent='Enter your username first (3 to 20 lowercase letters, numbers or underscores).';
- const {data:existingName,error:nameErr}=await sb.from('profiles').select('id').eq('username',un).maybeSingle();
- if(nameErr)return err.textContent=nameErr.message;
- if(existingName)return err.textContent='That username is already taken. Try another.';
- if(VER&&Date.now()-VER.sent<30000)return err.textContent='Wait a few seconds before asking for another code.';
- const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0'),btn=$('[data-sendcode]');btn.disabled=true;
- try{const r=await fetch('https://api.emailjs.com/api/v1.0/email/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service_id:MAIL.serviceId,template_id:MAIL.templateId,user_id:MAIL.publicKey,template_params:{to_email:em,code,username:un}})});if(!r.ok)throw new Error(r.status+' '+(await r.text()));VER={email:em,username:un,code,exp:Date.now()+6e5,sent:Date.now(),tries:0};err.textContent='';toast('6-digit code sent to '+em)}catch(e){console.error('EmailJS error',e);err.textContent='Could not send the email. Details: '+((e&&e.message)||'unknown error')}
- btn.disabled=false;
-}
-
+async function sendCode(){return;}
 function accForm(){
  const u=me();if(!u)return openAcc();
  const fallback=ava(u),banner=u.banner||'';
@@ -851,22 +840,11 @@ document.addEventListener('submit',async e=>{
   const d=new FormData(f),err=$('#authE'),pw=d.get('pw');
   const email=(d.get('email')||'').trim().toLowerCase();
   if(TAB==='reset'){
-    if(RESET_STEP==='request'){
-     const r=await fetch(SUPABASE_URL+'/functions/v1/aerosim-password-reset',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY},body:JSON.stringify({action:'request',email})});
-     const j=await r.json().catch(()=>({}));
-     if(!r.ok)return err.textContent=j.error||'Could not send a reset code. Try again later.';
-     const msg=$('#authE');msg.style.color='#8ee0a4';msg.textContent='If an account exists for that email, a password-reset link has been sent. Check your inbox.';
-     return;
-    }
-    const code=d.get('resetCode'),newPassword=d.get('newPassword');
-    const r=await fetch(SUPABASE_URL+'/functions/v1/aerosim-password-reset',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY},body:JSON.stringify({action:'verify',email:RESET_EMAIL,code})});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.token_hash)return err.textContent=j.error||'That code could not be verified.';
-    const verified=await sb.auth.verifyOtp({token_hash:j.token_hash,type:'recovery'});
-    if(verified.error)return err.textContent=verified.error.message;
-    const updated=await sb.auth.updateUser({password:newPassword});
-    if(updated.error)return err.textContent=updated.error.message;
-    RESET_STEP='request';RESET_EMAIL='';TAB='in';$('#dAcc').close();await loadCloudProfile();hdr();render();return toast('Password updated successfully.');
+    try{
+     await window.aeroAppwrite.account.createRecovery({email,url:location.origin+location.pathname});
+     err.style.color='#8ee0a4';err.textContent='If an account exists for that email, a password-reset link has been sent. Check your inbox.';
+    }catch(e){err.textContent=e.message||'Could not send a reset link. Try again later.'}
+    return;
    }
    if(TAB==='in'){
    const {error}=await sb.auth.signInWithPassword({email,password:pw});
@@ -874,34 +852,27 @@ document.addEventListener('submit',async e=>{
    await loadCloudProfile();$('#dAcc').close();hdr();render();return toast('Signed in as '+(me()?.name||email));
   }
   const un=(d.get('username')||'').trim().toLowerCase(),name=(d.get('name')||'').trim();
-  if(!/^[a-z0-9_]{3,20}$/.test(un))return err.textContent='Username must be 3 to 20 characters: lowercase letters, numbers or underscores.';
-  if(pw.length<8)return err.textContent='Password needs at least 8 characters.';
-  if(!/^[a-z0-9._+-]+@gmail\.com$/.test(email))return err.textContent='Enter a valid Gmail address ending in @gmail.com.';
-  const c=(d.get('code')||'').trim();
-  if(!VER||VER.email!==email||VER.username!==un)return err.textContent='Send a 6-digit verification code to your Gmail first.';
-  if(Date.now()>VER.exp){VER=null;return err.textContent='That code expired. Send a new one.'}
-  if(++VER.tries>5){VER=null;return err.textContent='Too many wrong codes. Send a new one.'}
-  if(c!==VER.code)return err.textContent='That code is wrong.';
-  const {data:existingName,error:nameErr}=await sb.from('profiles').select('id').eq('username',un).maybeSingle();
-  if(nameErr)return err.textContent=nameErr.message;
-  if(existingName)return err.textContent='That username is already taken. Try another.';
-  const {data,error}=await sb.auth.signUp({email,password:pw,options:{data:{username:un,display_name:name}}});
-  if(error)return err.textContent=error.message;
-  VER=null;
-  if(data.session){await loadCloudProfile(data.user);hdr();render();$('#dAcc').close();return toast('6-digit code verified. Account created.')}
-  err.textContent='Your 6-digit code was verified and your account was created. If Supabase asks for another email link, its separate email-confirmation setting still needs to be turned off.';
-  return;
- }
-  if(f.id==='recoverF'){
-   const {error}=await sb.auth.updateUser({password:f.elements.pw.value});
-   if(error)return $('#recoverE').textContent=error.message;
-   RECOVERY_MODE=false;RESET_STEP='request';RESET_EMAIL='';TAB='in';
-   try{history.replaceState({},document.title,location.pathname)}catch(_){}
-   $('#dAcc').close();await loadCloudProfile();hdr();render();return toast('Password updated successfully.');
+   if(!/^[a-z0-9_]{3,20}$/.test(un))return err.textContent='Username must be 3 to 20 characters: lowercase letters, numbers or underscores.';
+   if(pw.length<8)return err.textContent='Password needs at least 8 characters.';
+   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return err.textContent='Enter a valid email address.';
+   const {data,error}=await sb.auth.signUp({email,password:pw,options:{data:{username:un,display_name:name}}});
+   if(error)return err.textContent=error.message;
+   await loadCloudProfile(data.user);await loadSharedFeedback();hdr();render();$('#dAcc').close();
+   return toast(data.verificationSent?'Account created. Check your inbox for the verification link.':'Account created successfully.');
   }
- if(f.id==='accF'){
+  if(f.id==='recoverF'){
+   const userId=recoveryParams.get('userId'),secret=recoveryParams.get('secret');
+   if(!userId||!secret)return $('#recoverE').textContent='The password-reset link is missing or expired.';
+   try{
+    await window.aeroAppwrite.account.updateRecovery({userId,secret,password:f.elements.pw.value});
+    RECOVERY_MODE=false;RESET_STEP='request';RESET_EMAIL='';TAB='in';
+    try{history.replaceState({},document.title,location.pathname)}catch(_){}
+    $('#dAcc').close();return toast('Password updated successfully. Sign in with your new password.');
+   }catch(e){return $('#recoverE').textContent=e.message||'Could not update the password.'}
+  }
+  if(f.id==='accF'){
   const d=new FormData(f),u=me();if(!u)return;
-  u.name=d.get('name').trim();const updates={display_name:u.name};if(window.pendingPfp){const b=await dataUrlBlob(window.pendingPfp),path=`${cloudUser.id}/profile/avatar.jpg`;await uploadCloud(path,b,b.type||'image/jpeg');updates.avatar_path=path;u.pfp=publicUrl(path)}if(window.pendingBanner){const b=await dataUrlBlob(window.pendingBanner),path=`${cloudUser.id}/profile/banner.jpg`;await uploadCloud(path,b,b.type||'image/jpeg');updates.banner_path=path;u.banner=publicUrl(path)}window.pendingPfp=null;window.pendingBanner=null;const {error}=await sb.from('profiles').update(updates).eq('id',cloudUser.id);if(error)return toast(error.message);D.users[u.username]={...u};save();$('#dAcc').close();hdr();render();toast('Saved');if($('#dProf').open)profile(u.username);return}
+  u.name=d.get('name').trim();const updates={display_name:u.name};if(window.pendingPfp){const b=await dataUrlBlob(window.pendingPfp),path=`${cloudUser.id}/profile/avatar.jpg`;const fileId=await uploadCloud(path,b,b.type||'image/jpeg');updates.avatar_path=fileId;u.pfp=publicUrl(fileId)}if(window.pendingBanner){const b=await dataUrlBlob(window.pendingBanner),path=`${cloudUser.id}/profile/banner.jpg`;const fileId=await uploadCloud(path,b,b.type||'image/jpeg');updates.banner_path=fileId;u.banner=publicUrl(fileId)}window.pendingPfp=null;window.pendingBanner=null;const {error}=await sb.from('profiles').update(updates).eq('id',cloudUser.id);if(error)return toast(error.message);D.users[u.username]={...u};save();$('#dAcc').close();hdr();render();toast('Saved');if($('#dProf').open)profile(u.username);return}
  if(f.id==='form'){
   const d=new FormData(f),err=$('#err'),u=me();if(!u)return;
   const title=d.get('title').trim(),desc=safeRich($('#descEditor').innerHTML),shots=window.croppedShots||[],pc=d.get('pc'),an=d.get('and'),hp=pc&&pc.size,ha=an&&an.size,existingMod=editingModId?mods.find(x=>x.id===editingModId):null,E=[];
