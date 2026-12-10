@@ -1,0 +1,34 @@
+name: Build Cloudflare Pages ZIP
+
+on:
+  push:
+    branches:
+      - appwrite-v2-rebuild
+    paths:
+      - 'index.html'
+      - '.github/workflows/build-cloudflare-zip.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: appwrite-v2-rebuild
+      - name: Build Pages upload folder
+        run: |
+          mkdir -p dist
+          cp index.html dist/index.html
+          # Pages needs index.html at the archive root.
+          cd dist
+          zip -q -j ../AeroSim-Cloudflare-Pages.zip index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AeroSim-Cloudflare-Pages
+          path: AeroSim-Cloudflare-Pages.zip
+          if-no-files-found: error
+          retention-days: 7
