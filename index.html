@@ -840,7 +840,7 @@ document.addEventListener('submit',async e=>{
   const email=(d.get('email')||'').trim().toLowerCase();
   if(TAB==='reset'){
     try{
-     await window.aeroAppwrite.account.createRecovery({email,url:location.origin+location.pathname});
+     await window.aeroAppwrite.account.createRecovery({email,url:location.origin+location.pathname+'?recover=1'});
      err.style.color='#8ee0a4';err.textContent='If an account exists for that email, a password-reset link has been sent. Check your inbox.';
     }catch(e){err.textContent=e.message||'Could not send a reset link. Try again later.'}
     return;
