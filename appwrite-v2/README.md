@@ -21,7 +21,7 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
    - `localhost` for local testing
 2. In Appwrite Console → Auth → Settings, enable Email/Password authentication and configure email delivery for verification and recovery.
 3. In Appwrite Console → Teams → AeroSim Owners, add the new Appwrite account that should own AeroSim and give it the `owner` role. The project-owner account has now been added as the sole team owner. Do not give this role to ordinary users.
-4. Confirm the existing bucket `aerosim-mods` is enabled. Its current maximum file size is 50 MB; the V2 upload form enforces that limit.
+4. Confirm the existing bucket `aerosim-mods` is enabled. Files up to 20 MB are stored in Appwrite. PC/Android packages over 20 MB use the existing `aerosim-large-files-test` Cloudflare Worker and private GitHub Releases, chunked into 10 MB parts. The bridge uses the existing `GITHUB_TOKEN` secret and Appwrite JWT authentication. Large packages are capped at 1 GB. Screenshots remain in Appwrite.
 5. Deploy the `appwrite-v2` directory as a Cloudflare Pages project/preview (build command empty; output directory `appwrite-v2`) or preview the branch with a Pages branch deployment.
 
 ## Included in the current V2 build
@@ -30,7 +30,7 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
 - New profile creation plus profile editing, bio, accent colour, avatar and banner images.
 - Public browsing, search, category filtering and sorting of approved add-ons.
 - Mod detail view with screenshots, package downloads and creator links.
-- PC/Android package uploads and screenshot uploads to Appwrite Storage.
+- PC/Android packages up to 20 MB and screenshots upload to Appwrite Storage. Larger PC/Android packages use private GitHub Release assets through the Cloudflare Worker; the website serves them through the Worker so GitHub links are not shown to visitors.
 - A deployed Appwrite Function, `aerosim-submit-mod`, handles mod submissions, comments, ratings and signed-in download counts. It derives identity from the authenticated Appwrite session, validates inputs, resets new upload permissions to private, and creates each mod as `pending_review` with `published=false`. Its source is stored in `appwrite-v2/functions/submit-mod/`.
 - The `v2_mods`, `v2_comments` and `v2_ratings` tables restrict direct writes to the owner team; normal users write through the authenticated function. Pending mods are not publicly readable or editable by their submitter.
 - Owner-only pending queue with approve/publish and reject actions.
@@ -40,7 +40,7 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
 
 ## Remaining operational limits
 
-- The existing Appwrite bucket is limited to 50 MB per file on the current free setup. Larger-file chunking is not enabled.
+- Appwrite package storage cutoff is 20 MB. Larger PC/Android packages are chunked to GitHub Releases (10 MB parts, up to 1 GB per file) and streamed back through the Cloudflare Worker. The Worker requires its existing `GITHUB_TOKEN` secret.
 - Guests can download approved files, but download counts are only incremented for signed-in users.
 - Email delivery, including password recovery, depends on the project's Appwrite email provider being configured.
 - A custom domain must also be added as an Appwrite web platform if the site uses one.
