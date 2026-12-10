@@ -31,7 +31,7 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
 - Public browsing, search, category filtering and sorting of approved add-ons.
 - Mod detail view with screenshots, package downloads and creator links.
 - PC/Android package uploads and screenshot uploads to Appwrite Storage.
-- A deployed Appwrite Function, `aerosim-submit-mod`, handles mod submissions, comments, ratings and signed-in download counts. It derives identity from the authenticated Appwrite session, validates inputs, resets new upload permissions to private, and creates each mod as `pending_review` with `published=false`. Its source is stored in `appwrite-v2/functions/submit-mod/.
+- A deployed Appwrite Function, `aerosim-submit-mod`, handles mod submissions, comments, ratings and signed-in download counts. It derives identity from the authenticated Appwrite session, validates inputs, resets new upload permissions to private, and creates each mod as `pending_review` with `published=false`. Its source is stored in `appwrite-v2/functions/submit-mod/`.
 - The `v2_mods`, `v2_comments` and `v2_ratings` tables restrict direct writes to the owner team; normal users write through the authenticated function. Pending mods are not publicly readable or editable by their submitter.
 - Owner-only pending queue with approve/publish and reject actions.
 - Public comments and one rating per user per mod, with rating averages shown in browse cards.
