@@ -24,24 +24,27 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
 4. Confirm the existing bucket `aerosim-mods` is enabled. Its current maximum file size is 50 MB; the V2 upload form enforces that limit.
 5. Deploy the `appwrite-v2` directory as a Cloudflare Pages project/preview (build command empty; output directory `appwrite-v2`) or preview the branch with a Pages branch deployment.
 
-## Included in this first V2 build
+## Included in the current V2 build
 
 - Appwrite email/password registration, login, logout and password recovery.
-- Fresh profile creation on signup.
-- Public browsing/search/filter/sort of approved add-ons.
-- Mod package and screenshot uploads to Appwrite Storage.
-- Every new submission is created with `status=pending_review` and `published=false`.
-- Owner-only pending queue, approve/publish and reject actions.
-- File permissions are widened to public read only after approval.
-- Table-level read access is not public; row-level permissions keep pending submissions private.
+- New profile creation plus profile editing, bio, accent colour, avatar and banner images.
+- Public browsing, search, category filtering and sorting of approved add-ons.
+- Mod detail view with screenshots, package downloads and creator links.
+- PC/Android package uploads and screenshot uploads to Appwrite Storage.
+- A deployed Appwrite Function, `aerosim-submit-mod`, validates submissions, resets uploaded file permissions to private, and creates each mod as `pending_review` with `published=false`.
+- The `v2_mods` table only permits direct creation/modification by the owner team; submissions go through the function.
+- Owner-only pending queue with approve/publish and reject actions.
+- Public comments and one rating per user per mod, with rating averages shown in browse cards.
+- Signed-in downloads are counted through the Appwrite Function.
+- The existing Cloudflare Pages hostname and localhost are registered as Appwrite web platforms.
 
-## Not yet finished
+## Remaining operational limits
 
-- The V2 page is a functional foundation, not a feature-for-feature replacement of the old 294 KB page.
-- Comments and ratings tables are provisioned but their UI/actions still need to be wired.
-- Profile editing/avatar/banner UI, detailed mod pages, download-count atomicity, upload progress, and large-file (>50 MB) chunked upload support are not included yet.
-- The owner team must be populated with the correct new account before moderation can work.
-- Do not switch the live Pages production branch to this build until the remaining features and security checks are completed.
+- The existing Appwrite bucket is limited to 50 MB per file on the current free setup. Larger-file chunking is not enabled.
+- Guests can download approved files, but download counts are only incremented for signed-in users.
+- Email delivery, including password recovery, depends on the project's Appwrite email provider being configured.
+- A custom domain must also be added as an Appwrite web platform if the site uses one.
+- This is a V2 replacement foundation, not a restoration of the old Supabase data. No old users, profiles, mods, comments, ratings or files are imported.
 
 ## Data policy
 
