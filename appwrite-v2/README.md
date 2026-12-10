@@ -1,6 +1,6 @@
 # AeroSim V2 — Appwrite rebuild
 
-This is an isolated rebuild branch: `appwrite-v2-rebuild`. It does not replace the live `main` branch.
+This is an isolated rebuild branch: `appwrite-v2-rebuild`. Its root `index.html` now serves the V2 app for branch previews. It does not replace the live `main` branch.
 
 ## New backend resources already created
 
@@ -20,7 +20,7 @@ The old tables and legacy records are left untouched. V2 tables start empty. No 
    - your custom AeroSim domain, if used
    - `localhost` for local testing
 2. In Appwrite Console → Auth → Settings, enable Email/Password authentication and configure email delivery for verification and recovery.
-3. In Appwrite Console → Teams → AeroSim Owners, add the new Appwrite account that should own AeroSim and give it the `owner` role. The team was created empty by the project API connection, so this is a required owner setup step. Do not give this role to ordinary users.
+3. In Appwrite Console → Teams → AeroSim Owners, add the new Appwrite account that should own AeroSim and give it the `owner` role. The project-owner account has now been added as the sole team owner. Do not give this role to ordinary users.
 4. Confirm the existing bucket `aerosim-mods` is enabled. Its current maximum file size is 50 MB; the V2 upload form enforces that limit.
 5. Deploy the `appwrite-v2` directory as a Cloudflare Pages project/preview (build command empty; output directory `appwrite-v2`) or preview the branch with a Pages branch deployment.
 
