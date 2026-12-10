@@ -66,7 +66,7 @@
         await invoke("profile_create", { username: meta.username, display_name: meta.display_name });
         let verificationSent = false;
         try {
-          await account.createVerification({ url: location.origin + location.pathname });
+          await account.createVerification({ url: location.origin + location.pathname + '?verify=1' });
           verificationSent = true;
         } catch (e) { console.warn("Email verification could not be sent:", e.message); }
         emit("SIGNED_IN", user);
@@ -174,8 +174,8 @@
       let result;
       if (name === "increment_mod_download") result = await invoke("download_increment", { mod_id: args.p_mod_id });
       else if (name === "owner_list_users") result = (await invoke("owner_list_users")).users;
-      else if (name === "owner_list_mods") result = (await invoke("owner_list_mods")).mods;
-      else if (name === "owner_list_scan_queue") result = (await invoke("owner_list_scan_queue")).review;
+      else if (name === "owner_list_mods") result = (await invoke("owner_list_mods")).mods.map(rowShape);
+      else if (name === "owner_list_scan_queue") result = (await invoke("owner_list_scan_queue")).review.map(rowShape);
       else if (name === "owner_review_mod") result = await invoke("owner_review_mod", { mod_id: args.p_mod_id, action: args.p_action });
       else if (name === "owner_delete_user") result = (await invoke("owner_delete_user", { user_id: args.p_user_id })).ok === true;
       else if (name === "owner_delete_mod_storage_api") result = { deleted: (await invoke("owner_delete_mod", { mod_id: args.p_mod_id })).ok === true, paths: [] };
