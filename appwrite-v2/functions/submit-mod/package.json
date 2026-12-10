@@ -1,0 +1,9 @@
+{
+  "name": "aerosim-submit-mod",
+  "version": "1.0.2",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "node-appwrite": "^17.0.0"
+  }
+}
