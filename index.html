@@ -852,7 +852,7 @@ document.addEventListener('submit',async e=>{
   const un=(d.get('username')||'').trim().toLowerCase(),name=(d.get('name')||'').trim();
    if(!/^[a-z0-9_]{3,20}$/.test(un))return err.textContent='Username must be 3 to 20 characters: lowercase letters, numbers or underscores.';
    if(pw.length<8)return err.textContent='Password needs at least 8 characters.';
-   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return err.textContent='Enter a valid email address.';
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return err.textContent='Enter a valid email address.';
    const {data,error}=await sb.auth.signUp({email,password:pw,options:{data:{username:un,display_name:name}}});
    if(error)return err.textContent=error.message;
    await loadCloudProfile(data.user);await loadSharedFeedback();hdr();render();$('#dAcc').close();
