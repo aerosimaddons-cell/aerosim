@@ -173,6 +173,7 @@
     try {
       let result;
       if (name === "increment_mod_download") result = await invoke("download_increment", { mod_id: args.p_mod_id });
+      else if (name === "owner_check") result = (await invoke("owner_check")).owner === true;
       else if (name === "owner_list_users") result = (await invoke("owner_list_users")).users;
       else if (name === "owner_list_mods") result = (await invoke("owner_list_mods")).mods.map(rowShape);
       else if (name === "owner_list_scan_queue") result = (await invoke("owner_list_scan_queue")).review.map(rowShape);
