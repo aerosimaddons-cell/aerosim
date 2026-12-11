@@ -805,7 +805,8 @@ if(recoveryParams.has('verify')&&recoveryParams.has('userId')&&recoveryParams.ha
 function openAcc(edit){const d=$('#dAcc');if(edit&&me())accForm();else authForm();if(!d.open)d.showModal()}
 function authForm(){
  if(SIGNUP_VERIFY){
-  $('#dAcc').innerHTML='<div class="dh"><h2>Verify your email</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="verifyF"><p class="note">We sent a 6-digit code to '+esc(SIGNUP_VERIFY.email)+'. Enter it below to finish creating your AeroSim account.</p><label>6-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required placeholder="000000"></label><p class="note" id="verifyE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Verify email</button> <button class="btn alt" type="button" data-resend-otp>Resend code</button></form>';
+  $('#dAcc').innerHTML='<div class="dh"><h2>Verify your email</h2></div><form class="db" id="verifyF"><p class="note"><b>Your AeroSim account is pending verification.</b> You must verify your email before you can use your profile, customise your account or access the community.</p><p class="note">We sent a 6-digit code to <b>'+esc(SIGNUP_VERIFY.email)+'</b>. Enter it below to activate your account.</p><label>6-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required placeholder="000000"></label><p class="note" id="verifyE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Verify email and activate account</button> <button class="btn alt" type="button" data-resend-otp>Resend code</button><button class="btn alt" type="button" data-pending-signout style="margin-top:12px">Sign out / use another email</button></form>';
+  const dlg=$('#dAcc');if(dlg&&!dlg.dataset.verifyLock){dlg.dataset.verifyLock='1';dlg.addEventListener('cancel',ev=>{if(SIGNUP_VERIFY)ev.preventDefault()});}
   return;
  }
  if(RECOVERY_MODE){
@@ -838,6 +839,7 @@ function renderShotTools(){const shots=window.croppedShots||[],files=window.shot
 function openUp(id){if(!me()){toast('Sign in to upload a mod');return openAcc()}const f=$('#form');f.reset();$('#err').textContent='';resetShotEditor();editingModId=id||null;draftModId=id?null:(localStorage.getItem('aerosimLargeDraftId')||crypto.randomUUID());if(!id)localStorage.setItem('aerosimLargeDraftId',draftModId);const m=id?mods.find(x=>x.id===id):null;$('#uploadHeading').textContent=m?'Edit mod':'Upload a mod';f.querySelector('button[type="submit"]').textContent=m?'Save changes':'Upload mod';if(m){f.elements.title.value=m.title;f.elements.cat.value=m.cat;f.elements.tag.value=m.tag||'';f.elements.ver.value=m.ver||'1.0';f.elements.price.value=m.price||0;f.elements.patreon.value=m.patreon||'';$('#descEditor').innerHTML=m.desc||'';$('#descRaw').value=m.desc||'';window.croppedShots=[...(m.imgs||[m.img]).filter(Boolean)];window.shotFiles=window.croppedShots.map(()=>null);renderShotTools();f.elements.ok.checked=true;f.elements.plat_pc.checked=(m.plat||[]).includes('PC');f.elements.plat_and.checked=(m.plat||[]).includes('Android');}else{$('#descEditor').innerHTML='';$('#descRaw').value=''}$('#dUp').showModal()}
 
 document.addEventListener('click',async e=>{
+ const signout=e.target.closest('[data-pending-signout]');if(signout){try{await sb.auth.signOut()}catch(_){}SIGNUP_VERIFY=null;cloudUser=null;cloudProfile=null;hdr();authForm();const dlg=$('#dAcc');if(dlg&&dlg.open)dlg.close();return;}
  const b=e.target.closest('[data-resend-otp]');if(!b)return;
  if(!SIGNUP_VERIFY)return;
  b.disabled=true;b.textContent='Sending…';
@@ -870,6 +872,8 @@ document.addEventListener('submit',async e=>{
    if(TAB==='in'){
    const {error}=await sb.auth.signInWithPassword({email,password:pw});
    if(error)return err.textContent=error.message;
+   const signedInUser=await window.aeroAppwrite.getUser();
+   if(signedInUser&&!signedInUser.emailVerification){SIGNUP_VERIFY={email:signedInUser.email||email,userId:signedInUser.$id||signedInUser.id};authForm();const pendingDialog=$('#dAcc');if(pendingDialog&&!pendingDialog.open)pendingDialog.showModal();return;}
    await loadCloudProfile();$('#dAcc').close();hdr();render();return toast('Signed in as '+(me()?.name||email));
   }
   const un=(d.get('username')||'').trim().toLowerCase(),name=(d.get('name')||'').trim();
