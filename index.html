@@ -658,6 +658,7 @@ sb.auth.onAuthStateChange((event,session)=>{
  if(event==='PASSWORD_RECOVERY'){RECOVERY_MODE=true;TAB='reset';}
  if(RECOVERY_MODE){authForm();const resetDialog=$('#dAcc');if(resetDialog&&!resetDialog.open)resetDialog.showModal();}
  const authUser=session?.user||null;
+ if(authUser&&!authUser.emailVerification){SIGNUP_VERIFY={email:authUser.email||'',userId:authUser.id};authForm();const verifyDialog=$('#dAcc');if(verifyDialog&&!verifyDialog.open)verifyDialog.showModal();}
  cloudIsOwner=false;
  cloudUser=authUser;
  cloudProfile=profileFallback(authUser);
@@ -797,12 +798,16 @@ function profile(un){
 const bytes=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return bytes(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:150000,hash:'SHA-256'},k,256))}
 const mailOn=()=>!!(MAIL.serviceId&&MAIL.templateId&&MAIL.publicKey);
-let TAB='in',VER=null,RESET_STEP='request',RESET_EMAIL='',RECOVERY_MODE=false;
+let TAB='in',VER=null,RESET_STEP='request',RESET_EMAIL='',RECOVERY_MODE=false,SIGNUP_VERIFY=null;
 const recoveryParams=new URLSearchParams(location.search);
 if(recoveryParams.has('recover')&&recoveryParams.has('userId')&&recoveryParams.has('secret')){RECOVERY_MODE=true;TAB='reset';}
 if(recoveryParams.has('verify')&&recoveryParams.has('userId')&&recoveryParams.has('secret')){window.aeroAppwrite.account.updateVerification({userId:recoveryParams.get('userId'),secret:recoveryParams.get('secret')}).then(()=>toast('Email verified successfully.')).catch(e=>toast('Email verification failed: '+(e.message||'try signing in again.')));history.replaceState({},document.title,location.pathname);}
 function openAcc(edit){const d=$('#dAcc');if(edit&&me())accForm();else authForm();if(!d.open)d.showModal()}
 function authForm(){
+ if(SIGNUP_VERIFY){
+  $('#dAcc').innerHTML='<div class="dh"><h2>Verify your email</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="verifyF"><p class="note">We sent a 6-digit code to '+esc(SIGNUP_VERIFY.email)+'. Enter it below to finish creating your AeroSim account.</p><label>6-digit verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required placeholder="000000"></label><p class="note" id="verifyE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Verify email</button> <button class="btn alt" type="button" data-resend-otp>Resend code</button></form>';
+  return;
+ }
  if(RECOVERY_MODE){
   $('#dAcc').innerHTML='<div class="dh"><h2>Choose a new password</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="recoverF"><label>New password<input type="password" name="pw" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label><p class="note" id="recoverE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">Save new password</button></form>';
   return;
@@ -811,7 +816,7 @@ function authForm(){
  let html='<div class="dh"><h2>'+(reset?'Reset password':up?'Create an account':'Sign in')+'</h2><button class="x" data-close aria-label="Close">&times;</button></div><form class="db" id="authF">';
  html+='<label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>';
  if(!reset)html+='<label>Password<input type="password" name="pw" required minlength="8" autocomplete="'+(up?'new-password':'current-password')+'" placeholder="At least 8 characters"></label>';
- if(up)html+='<label>Username<input name="username" required maxlength="20" autocomplete="username" placeholder="lowercase, 3 to 20"></label><label>Display name<input name="name" required minlength="2" maxlength="30"></label><p class="note">An Appwrite email-verification link will be sent after registration.</p>';
+ if(up)html+='<label>Username<input name="username" required maxlength="20" autocomplete="username" placeholder="lowercase, 3 to 20"></label><label>Display name<input name="name" required minlength="2" maxlength="30"></label><p class="note">A 6-digit email verification code will be sent after registration.</p>';
  html+='<p class="note" id="authE" role="alert" style="color:#ff8a8a;min-height:1.4em"></p><button class="btn warn" type="submit">'+(reset?'Send reset link':up?'Create account':'Sign in')+'</button>';
  html+='<p class="note" style="margin-top:14px">'+(reset?'Remembered it?':up?'Already have an account?':'New here?')+' <a href="#" data-tab="'+(reset||up?'in':'up')+'" style="color:var(--ac)">'+(reset||up?'Sign in':'Create an account')+'</a></p>';
  if(!reset)html+='<p class="note"><a href="#" data-reset style="color:var(--ac)">Forgot password?</a></p>';
@@ -832,8 +837,26 @@ function resetShotEditor(){window.croppedShots=[];window.shotFiles=[];$('#shotTo
 function renderShotTools(){const shots=window.croppedShots||[],files=window.shotFiles||[];$('#shotTools').innerHTML=shots.map((src,i)=>`<div class="shot-tool"><img id="shotPreview${i}" src="${src}" alt="Screenshot ${i+1}"><button type="button" data-shot-crop="${i}" ${files[i]?'':'disabled'}>${files[i]?'Crop (optional)':'Existing screenshot'}</button><button type="button" data-shot-remove="${i}" style="margin-top:5px">Remove</button></div>`).join('');$('#shotN').textContent=shots.length+' selected · cropping is optional';}
 function openUp(id){if(!me()){toast('Sign in to upload a mod');return openAcc()}const f=$('#form');f.reset();$('#err').textContent='';resetShotEditor();editingModId=id||null;draftModId=id?null:(localStorage.getItem('aerosimLargeDraftId')||crypto.randomUUID());if(!id)localStorage.setItem('aerosimLargeDraftId',draftModId);const m=id?mods.find(x=>x.id===id):null;$('#uploadHeading').textContent=m?'Edit mod':'Upload a mod';f.querySelector('button[type="submit"]').textContent=m?'Save changes':'Upload mod';if(m){f.elements.title.value=m.title;f.elements.cat.value=m.cat;f.elements.tag.value=m.tag||'';f.elements.ver.value=m.ver||'1.0';f.elements.price.value=m.price||0;f.elements.patreon.value=m.patreon||'';$('#descEditor').innerHTML=m.desc||'';$('#descRaw').value=m.desc||'';window.croppedShots=[...(m.imgs||[m.img]).filter(Boolean)];window.shotFiles=window.croppedShots.map(()=>null);renderShotTools();f.elements.ok.checked=true;f.elements.plat_pc.checked=(m.plat||[]).includes('PC');f.elements.plat_and.checked=(m.plat||[]).includes('Android');}else{$('#descEditor').innerHTML='';$('#descRaw').value=''}$('#dUp').showModal()}
 
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-resend-otp]');if(!b)return;
+ if(!SIGNUP_VERIFY)return;
+ b.disabled=true;b.textContent='Sending…';
+ try{const token=await window.aeroAppwrite.account.createEmailVerificationOTP();SIGNUP_VERIFY.userId=token.userId;const err=$('#verifyE');if(err){err.style.color='#8ee0a4';err.textContent='A new 6-digit code has been sent.';}}
+ catch(error){const err=$('#verifyE');if(err){err.style.color='#ff8a8a';err.textContent=error.message||'Could not resend the code. Please wait and try again.';}}
+ finally{b.disabled=false;b.textContent='Resend code';}
+});
 document.addEventListener('submit',async e=>{
  const f=e.target;e.preventDefault();
+ if(f.id==='verifyF'){
+  const err=$('#verifyE'),code=(new FormData(f).get('code')||'').trim();
+  if(!SIGNUP_VERIFY)return err.textContent='Verification session expired. Please sign in and request a new code.';
+  if(!/^[0-9]{6}$/.test(code))return err.textContent='Enter the 6-digit code from your email.';
+  try{
+   await window.aeroAppwrite.account.updateEmailVerificationOTP({userId:SIGNUP_VERIFY.userId,secret:code});
+   SIGNUP_VERIFY=null;await window.aeroAppwrite.refreshAuth();await loadCloudProfile();await loadSharedFeedback();hdr();render();$('#dAcc').close();
+   return toast('Email verified. Your AeroSim account is ready.');
+  }catch(error){return err.textContent=error.message||'That code is invalid or expired. Request a new one.';}
+ }
  if(f.id==='authF'){
   const d=new FormData(f),err=$('#authE'),pw=d.get('pw');
   const email=(d.get('email')||'').trim().toLowerCase();
@@ -855,8 +878,10 @@ document.addEventListener('submit',async e=>{
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return err.textContent='Enter a valid email address.';
    const {data,error}=await sb.auth.signUp({email,password:pw,options:{data:{username:un,display_name:name}}});
    if(error)return err.textContent=error.message;
-   await loadCloudProfile(data.user);await loadSharedFeedback();hdr();render();$('#dAcc').close();
-   return toast(data.verificationSent?'Account created. Check your inbox for the verification link.':'Account created successfully.');
+   SIGNUP_VERIFY={email,userId:data.verificationUserId||data.user.id};
+   authForm();
+   const verifyNote=$('#verifyE');if(verifyNote){verifyNote.style.color='#8ee0a4';verifyNote.textContent='Code sent. Check your inbox.';}
+   return;
   }
   if(f.id==='recoverF'){
    const userId=recoveryParams.get('userId'),secret=recoveryParams.get('secret');
