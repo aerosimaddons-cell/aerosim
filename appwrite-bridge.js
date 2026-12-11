@@ -1,7 +1,7 @@
 /* AeroSim Appwrite bridge: keeps the original UI while replacing Supabase with Appwrite. */
 (function () {
   "use strict";
-  const { Client, Account, TablesDB, Storage, Functions, Query, ID, Permission, Role } = Appwrite;
+  const { Client, Account, TablesDB, Storage, Functions, Teams, Query, ID, Permission, Role } = Appwrite;
   const ENDPOINT = "https://nyc.cloud.appwrite.io/v1";
   const PROJECT = "6b1ac868003de61e6b8a";
   const DATABASE = "aerosim";
@@ -13,6 +13,7 @@
   const tables = new TablesDB(client);
   const storage = new Storage(client);
   const functions = new Functions(client);
+  const teams = new Teams(client);
   let cachedUser = null;
   let authListeners = [];
 
@@ -20,6 +21,14 @@
   async function getUser() {
     try { cachedUser = normalizeUser(await account.get()); return cachedUser; }
     catch (_) { cachedUser = null; return null; }
+  }
+  async function isOwner() {
+    try {
+      const user = await getUser();
+      if (!user) return false;
+      const result = await teams.listMemberships({ teamId: "aerosim-owners", queries: [Query.limit(100)] });
+      return (result.memberships || []).some(m => m.userId === user.id && (m.roles || []).some(r => r === "owner" || r === "admin"));
+    } catch (_) { return false; }
   }
   function emit(event, user) {
     cachedUser = normalizeUser(user);
@@ -185,6 +194,6 @@
     } catch (error) { return { data: null, error }; }
   };
 
-  window.aeroAppwrite = { client, account, tables, storage, functions, invoke, getUser };
+  window.aeroAppwrite = { client, account, tables, storage, functions, invoke, getUser, isOwner };
   window.supabase = { createClient: () => ({ auth, from, rpc, storage: storageShim }) };
 })();
