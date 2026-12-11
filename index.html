@@ -663,7 +663,7 @@ sb.auth.onAuthStateChange((event,session)=>{
  cloudProfile=profileFallback(authUser);
  hdr();render();
  Promise.resolve().then(async()=>{
-  try{await loadCloudProfile(authUser);await loadSharedFeedback();if(authUser){const ownerResult=await sb.rpc('owner_check');cloudIsOwner=!ownerResult.error&&ownerResult.data===true;}}
+  try{await loadCloudProfile(authUser);await loadSharedFeedback();if(authUser){cloudIsOwner=await window.aeroAppwrite.isOwner();}}
   catch(e){console.error('AEROSIM profile restore failed:',e);cloudProfile=profileFallback(authUser);cloudIsOwner=false}
   hdr();render();
  });
