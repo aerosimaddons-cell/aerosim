@@ -472,7 +472,7 @@ const SEED=[];const _OLD_SEED=[
 ];
 /* Shared cloud storage: Supabase is the source of truth for accounts and addons. */
 const sb=window.supabase.createClient();
-let cloudUser=null,cloudProfile=null;
+let cloudUser=null,cloudProfile=null,cloudIsOwner=false;
 const publicUrl=path=>path?sb.storage.from('aerosim-assets').getPublicUrl(path).data.publicUrl:'';
 const LARGE_FILE_BYTES=40*1024*1024,MAX_LARGE_BYTES=1024*1024*1024,LARGE_PART_BYTES=10*1024*1024; /* must match PART_BYTES in the Worker */
 const LARGE_API='https://aerosim-large-files-test.aerosim-addons.workers.dev';
@@ -655,17 +655,16 @@ async function loadSharedFeedback(){
 
 // Keep the auth callback synchronous; restore profile data after Supabase finishes its auth event.
 sb.auth.onAuthStateChange((event,session)=>{
- if(event==='PASSWORD_RECOVERY'){
-  RECOVERY_MODE=true;TAB='reset';authForm();
-  const resetDialog=$('#dAcc');if(resetDialog&&!resetDialog.open)resetDialog.showModal();
- }
+ if(event==='PASSWORD_RECOVERY'){RECOVERY_MODE=true;TAB='reset';}
+ if(RECOVERY_MODE){authForm();const resetDialog=$('#dAcc');if(resetDialog&&!resetDialog.open)resetDialog.showModal();}
  const authUser=session?.user||null;
+ cloudIsOwner=false;
  cloudUser=authUser;
  cloudProfile=profileFallback(authUser);
  hdr();render();
  Promise.resolve().then(async()=>{
-  try{await loadCloudProfile(authUser);await loadSharedFeedback()}
-  catch(e){console.error('AEROSIM profile restore failed:',e);cloudProfile=profileFallback(authUser)}
+  try{await loadCloudProfile(authUser);await loadSharedFeedback();if(authUser){const ownerResult=await sb.rpc('owner_check');cloudIsOwner=!ownerResult.error&&ownerResult.data===true;}}
+  catch(e){console.error('AEROSIM profile restore failed:',e);cloudProfile=profileFallback(authUser);cloudIsOwner=false}
   hdr();render();
  });
 });
@@ -1199,9 +1198,8 @@ render();
 </style>
 <dialog id="ownerDlg"><div class="dh"><div><h2 style="margin:0">Owner panel</h2><div class="owner-note">Restricted to the owner account.</div></div><button class="x" data-close aria-label="Close">&times;</button></div><div class="owner-wrap"><div class="owner-head"><div class="owner-tabs"><button class="btn active" data-otab="users">Accounts</button><button class="btn alt" data-otab="mods">Mods</button><button class="btn alt" data-otab="review">Review</button></div><button class="btn alt" id="ownerRefresh">Refresh</button></div><div id="ownerBody"></div></div></dialog>
 <script>
-const OWNER_EMAIL='vitamodaeg@gmail.com';
-let ownerTab='users',ownerData={users:[],mods:[],review:[]};
-function isOwner(){return !!cloudUser && (cloudUser.email||'').toLowerCase()===OWNER_EMAIL}
+const let ownerTab='users',ownerData={users:[],mods:[],review:[]};
+function isOwner(){return !!cloudUser && cloudIsOwner}
 function ownerShow(){if(!isOwner())return toast('Owner access required');$('#ownerDlg').showModal();ownerLoad()}
 async function ownerLoad(){const body=$('#ownerBody');body.innerHTML='<div class="owner-empty">Loading…</div>';try{const [u,m,r]=await Promise.all([sb.rpc('owner_list_users'),sb.rpc('owner_list_mods'),sb.rpc('owner_list_scan_queue')]);if(u.error)throw u.error;if(m.error)throw m.error;if(r.error)throw r.error;ownerData={users:u.data||[],mods:m.data||[],review:r.data||[]};ownerRender()}catch(e){body.innerHTML='<div class="owner-empty">Could not load owner data: '+esc(e.message||String(e))+'</div>'}}
 function ownerRender(){const body=$('#ownerBody');if(ownerTab==='users'){body.innerHTML='<input class="owner-search" id="ownerSearch" placeholder="Search accounts by email or username"><div class="owner-count">'+ownerData.users.length+' accounts</div><div id="ownerList"></div>';ownerPaintUsers();$('#ownerSearch').oninput=ownerPaintUsers}else if(ownerTab==='mods'){body.innerHTML='<input class="owner-search" id="ownerSearch" placeholder="Search mods by title or creator"><div class="owner-count">'+ownerData.mods.length+' mods</div><div id="ownerList"></div>';ownerPaintMods();$('#ownerSearch').oninput=ownerPaintMods}else{body.innerHTML='<input class="owner-search" id="ownerSearch" placeholder="Search pending or flagged mods"><div class="owner-count">'+ownerData.review.length+' awaiting review or unpublished</div><div id="ownerList"></div>';ownerPaintReview();$('#ownerSearch').oninput=ownerPaintReview}}
