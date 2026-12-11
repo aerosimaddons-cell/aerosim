@@ -1,11 +1,9 @@
-name: Build Cloudflare Pages ZIP
+name: Build AeroSim deployment ZIP
 
 on:
   push:
     branches:
-      - appwrite-v2-rebuild
-    paths:
-      - 'index.html'
+      - main
   workflow_dispatch:
 
 permissions:
@@ -17,16 +15,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: appwrite-v2-rebuild
-      - name: Package static Pages site
+          ref: main
+      - name: Package Cloudflare Pages site and Worker source
         run: |
-          mkdir -p dist
-          cp index.html dist/index.html
-          cd dist
-          zip -q -j ../AeroSim-Cloudflare-Pages.zip index.html
+          mkdir -p AeroSim-Ready-Deploy
+          cp index.html appwrite-bridge.js README.md AeroSim-Ready-Deploy/
+          cp worker.js AeroSim-Ready-Deploy/
+          cat > AeroSim-Ready-Deploy/DEPLOY.txt <<'EOF'
+          AEROSIM DEPLOY PACKAGE
+
+          CLOUDFLARE PAGES
+          1. Upload the contents of this folder to the existing Pages project.
+          2. index.html and appwrite-bridge.js must remain at the ZIP ROOT.
+          3. No build command is required.
+          4. Do not upload this ZIP as a nested folder.
+
+          CLOUDFLARE WORKER
+          1. Deploy worker.js separately to the existing Worker.
+          2. Keep the existing GITHUB_TOKEN secret configured on that Worker.
+          3. Do not expose or commit the token.
+
+          BACKEND
+          Appwrite project, database, bucket and function are configured separately.
+          Do not delete or recreate backend resources when deploying these static files.
+          EOF
+          cd AeroSim-Ready-Deploy
+          zip -qr ../AeroSim-Ready-Deploy.zip .
       - uses: actions/upload-artifact@v4
         with:
-          name: AeroSim-Cloudflare-Pages
-          path: AeroSim-Cloudflare-Pages.zip
+          name: AeroSim-Ready-Deploy
+          path: AeroSim-Ready-Deploy.zip
           if-no-files-found: error
           retention-days: 7
