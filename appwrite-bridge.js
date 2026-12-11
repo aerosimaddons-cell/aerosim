@@ -73,13 +73,9 @@
         await account.createEmailPasswordSession({ email, password });
         const user = await getUser();
         await invoke("profile_create", { username: meta.username, display_name: meta.display_name });
-        let verificationSent = false;
-        try {
-          await account.createVerification({ url: location.origin + location.pathname + '?verify=1' });
-          verificationSent = true;
-        } catch (e) { console.warn("Email verification could not be sent:", e.message); }
+        const verificationToken = await account.createEmailVerificationOTP();
         emit("SIGNED_IN", user);
-        return { data: { user, session: { user }, verificationSent }, error: null };
+        return { data: { user, session: { user }, verificationUserId: verificationToken.userId }, error: null };
       } catch (error) { return { data: null, error }; }
     },
     async signOut() {
@@ -194,6 +190,11 @@
     } catch (error) { return { data: null, error }; }
   };
 
-  window.aeroAppwrite = { client, account, tables, storage, functions, invoke, getUser, isOwner };
+  async function refreshAuth() {
+    const user = await getUser();
+    emit(user ? "SIGNED_IN" : "SIGNED_OUT", user);
+    return user;
+  }
+  window.aeroAppwrite = { client, account, tables, storage, functions, invoke, getUser, isOwner, refreshAuth };
   window.supabase = { createClient: () => ({ auth, from, rpc, storage: storageShim }) };
 })();
